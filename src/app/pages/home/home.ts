@@ -231,6 +231,14 @@ export class Home implements OnInit, OnDestroy {
   selectOrderBy(value: ResultOrderBy) {
     const current = this.selectedOrderBy();
     this.selectedOrderBy.set(current === value ? null : value);
+    this.search();
+  }
+
+  clearFilters() {
+    this.searchText = '';
+    this.selectedSituationId.set(null);
+    this.selectedOrderBy.set(null);
+    this.search();
   }
 
   hasActiveSearch(): boolean {
