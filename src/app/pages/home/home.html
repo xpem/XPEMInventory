@@ -53,6 +53,12 @@
     </button>
     }
   </div>
+
+  @if (hasActiveSearch()) {
+  <button type="button" class="btn-clear-filters" (click)="clearFilters()">
+    <i class="bi bi-x-circle"></i> Limpar filtros
+  </button>
+  }
 </div>
 }
 
