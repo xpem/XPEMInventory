@@ -24,8 +24,8 @@ export class App implements OnInit {
 
   ngOnInit() {
     // Só valida sessão no browser — no SSR não há cookie nem API disponível
-    if (isPlatformBrowser(this.platformId)) {
-      this.authService.checkSessionStatus().subscribe();
+    if (isPlatformBrowser(this.platformId) && this.authService.getToken()) {
+      this.authService.ensureUserInfo();
     }
 
     // Atualiza o título a cada navegação

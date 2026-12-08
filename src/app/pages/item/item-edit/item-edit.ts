@@ -1,12 +1,26 @@
 import {
   Component,
+  DestroyRef,
   OnInit,
   inject,
   signal,
   PLATFORM_ID,
   ViewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { isPlatformBrowser } from '@angular/common';
+import {
+  EMPTY,
+  Observable,
+  catchError,
+  forkJoin,
+  map,
+  merge,
+  of,
+  shareReplay,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ItemApiService } from '../../../services/item-api';
@@ -42,6 +56,10 @@ export class ItemEdit implements OnInit {
   private toastService = inject(ToastService);
   private platformId = inject(PLATFORM_ID);
   private reuseStrategy = inject(AppRouteReuseStrategy);
+  private destroyRef = inject(DestroyRef);
+
+  /** Configs (categorias, situações...) buscadas uma vez por instância e compartilhadas */
+  private configs$!: Observable<void>;
 
   readonly RESALE_STATUS_ID = RESALE_STATUS_ID;
 
@@ -125,17 +143,27 @@ export class ItemEdit implements OnInit {
       quantity: [1, [Validators.required, Validators.min(1), Validators.max(10)]],
     });
 
-    this.loadConfigs().then(() => {
-      this.route.queryParamMap.subscribe((params) => {
-        this.loadForId(params.get('x'));
-      });
-    });
+    // Configs e item são buscados em paralelo (antes era em série: configs → item).
+    this.configs$ = this.itemApi.getConfigs().pipe(
+      tap((configs) => this.applyConfigs(configs)),
+      map(() => undefined),
+      catchError(() => of(undefined)),
+      shareReplay(1),
+    );
+
+    // switchMap cancela o carregamento anterior se a rota mudar no meio (ex.: duplicar item)
+    this.route.queryParamMap
+      .pipe(
+        switchMap((params) => this.loadForId(params.get('x'))),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe();
   }
 
   /** (Re)inicializa o formulário para o item da rota atual. Necessário porque o Angular
    * reaproveita a instância do componente ao navegar de /item/edit?x=N para /item/edit
    * (ex.: duplicar item), então isso não pode viver só no ngOnInit. */
-  private loadForId(id: string | null) {
+  private loadForId(id: string | null): Observable<unknown> {
     this.isLoading.set(true);
     this.duplicatedFromName.set(null);
     this.imageDataUrl.set(null);
@@ -154,15 +182,19 @@ export class ItemEdit implements OnInit {
     if (id) {
       this.isInsert.set(false);
       this.itemId.set(Number(id));
-      this.loadItem(Number(id));
-    } else {
-      this.isInsert.set(true);
-      this.itemId.set(null);
-      this.resetFormDefaults();
-      const prefill = (history as any).state?.prefill;
-      if (prefill) this.applyPrefill(prefill);
-      this.isLoading.set(false);
+      return this.loadItem(Number(id));
     }
+
+    this.isInsert.set(true);
+    this.itemId.set(null);
+    return this.configs$.pipe(
+      tap(() => {
+        this.resetFormDefaults();
+        const prefill = (history as any).state?.prefill;
+        if (prefill) this.applyPrefill(prefill);
+        this.isLoading.set(false);
+      }),
+    );
   }
 
   private resetFormDefaults() {
@@ -192,97 +224,100 @@ export class ItemEdit implements OnInit {
   // -------------------------------------------------------
   // Carregamento
   // -------------------------------------------------------
-  private async loadConfigs(): Promise<void> {
-    return new Promise((resolve) => {
-      this.itemApi.getConfigs().subscribe({
-        next: (configs: ItemConfigsApiResp) => {
-          const noCategory: CategoryDTO = { id: -1, name: '[Sem Categoria]', color: '#2F9300' };
-          this.categories.set([noCategory, ...configs.categories]);
-          this.selectedCategory.set(noCategory);
-          this.categoryBtnLabel.set(noCategory.name!);
+  private applyConfigs(configs: ItemConfigsApiResp) {
+    const noCategory: CategoryDTO = { id: -1, name: '[Sem Categoria]', color: '#2F9300' };
+    this.categories.set([noCategory, ...configs.categories]);
+    this.selectedCategory.set(noCategory);
+    this.categoryBtnLabel.set(noCategory.name!);
 
-          const noSituation: ItemSituation = { id: -1, name: 'Selecione' };
-          this.situations.set([noSituation, ...configs.itemSituations]);
+    const noSituation: ItemSituation = { id: -1, name: 'Selecione' };
+    this.situations.set([noSituation, ...configs.itemSituations]);
 
-          const noAcqType: AcquisitionType = { id: -1, name: 'Selecione' };
-          this.acquisitionTypes.set([noAcqType, ...configs.acquisitionTypes]);
+    const noAcqType: AcquisitionType = { id: -1, name: 'Selecione' };
+    this.acquisitionTypes.set([noAcqType, ...configs.acquisitionTypes]);
 
-          this.lastPurchaseStores.set(configs.lastPurchaseStores ?? []);
-          resolve();
-        },
-        error: () => resolve(),
-      });
-    });
+    this.lastPurchaseStores.set(configs.lastPurchaseStores ?? []);
   }
 
-  private loadItem(id: number) {
-    this.itemApi.getById(id).subscribe({
-      next: (item) => {
-        this.originalName.set(item.name ?? null);
-        this.form.patchValue({
-          name: item.name ?? '',
-          technicalDescription: item.technicalDescription ?? '',
-          acquisitionDate: item.acquisitionDate?.substring(0, 10) ?? this.todayStr(),
-          situationId: item.situation?.id ?? null,
-          acquisitionTypeId: item.acquisitionType?.id ?? null,
-          purchaseValue: item.purchaseValue != null
-            ? this.formatCurrencyInput(item.purchaseValue)
-            : '',
-          purchaseStore: item.purchaseStore ?? '',
-          comment: item.comment ?? '',
-          resaleValue: item.resaleValue != null
-            ? this.formatCurrencyInput(item.resaleValue)
-            : '',
-          withdrawalDate: item.withdrawalDate
-            ? item.withdrawalDate.substring(0, 10)
-            : this.todayStr(),
-        });
+  /** Busca configs, item e filhos em paralelo; a imagem vem logo após o item
+   * (precisa do nome do arquivo) sem segurar a exibição do formulário. */
+  private loadItem(id: number): Observable<unknown> {
+    const children$ = this.itemApi.getChildren(id).pipe(
+      tap((children) => {
+        this.childItems.set(children ?? []);
+        if ((children?.length ?? 0) > 0) this.showAssociationSection.set(true);
+      }),
+      catchError(() => EMPTY),
+    );
 
-        // Categoria
-        if (item.category?.id != null) {
-          const cat = this.categories().find((c) => c.id === item.category!.id) ?? null;
-          if (cat) {
-            this.selectedCategory.set(cat);
-            if (item.category.subCategory?.id != null) {
-              this.selectedSubCategoryId.set(item.category.subCategory.id);
-              this.categoryBtnLabel.set(
-                `${cat.name}/${item.category.subCategory.name}`,
-              );
-            } else {
-              this.categoryBtnLabel.set(cat.name ?? '');
-            }
-          }
-        }
-
-        // Imagem
-        if (item.image1) {
-          this.originalImageName.set(item.image1);
-          this.itemApi.getImage(id, item.image1).subscribe({
-            next: (blob) => {
-              const reader = new FileReader();
-              reader.onload = () => this.imageDataUrl.set(reader.result as string);
-              reader.readAsDataURL(blob);
-            },
-          });
-        }
-
-        // Associação
-        if (item.parentItem?.id != null) {
-          this.selectedParentItem.set({ id: item.parentItem.id, name: item.parentItem.name });
-          this.showAssociationSection.set(true);
-        }
-        this.itemApi.getChildren(id).subscribe({
-          next: (children) => {
-            this.childItems.set(children ?? []);
-            if ((children?.length ?? 0) > 0) this.showAssociationSection.set(true);
-          },
-          error: () => {},
-        });
-
+    const item$ = forkJoin([this.configs$, this.itemApi.getById(id)]).pipe(
+      switchMap(([, item]) => {
+        this.applyItem(item);
         this.isLoading.set(false);
-      },
-      error: () => this.isLoading.set(false),
+        if (!item.image1) return EMPTY;
+        return this.itemApi.getImage(id, item.image1).pipe(
+          tap((blob) => {
+            const reader = new FileReader();
+            reader.onload = () => this.imageDataUrl.set(reader.result as string);
+            reader.readAsDataURL(blob);
+          }),
+          catchError(() => EMPTY),
+        );
+      }),
+      catchError(() => {
+        this.isLoading.set(false);
+        return EMPTY;
+      }),
+    );
+
+    return merge(item$, children$);
+  }
+
+  private applyItem(item: ItemDTO) {
+    this.originalName.set(item.name ?? null);
+    this.form.patchValue({
+      name: item.name ?? '',
+      technicalDescription: item.technicalDescription ?? '',
+      acquisitionDate: item.acquisitionDate?.substring(0, 10) ?? this.todayStr(),
+      situationId: item.situation?.id ?? null,
+      acquisitionTypeId: item.acquisitionType?.id ?? null,
+      purchaseValue: item.purchaseValue != null
+        ? this.formatCurrencyInput(item.purchaseValue)
+        : '',
+      purchaseStore: item.purchaseStore ?? '',
+      comment: item.comment ?? '',
+      resaleValue: item.resaleValue != null
+        ? this.formatCurrencyInput(item.resaleValue)
+        : '',
+      withdrawalDate: item.withdrawalDate
+        ? item.withdrawalDate.substring(0, 10)
+        : this.todayStr(),
     });
+
+    // Categoria
+    if (item.category?.id != null) {
+      const cat = this.categories().find((c) => c.id === item.category!.id) ?? null;
+      if (cat) {
+        this.selectedCategory.set(cat);
+        if (item.category.subCategory?.id != null) {
+          this.selectedSubCategoryId.set(item.category.subCategory.id);
+          this.categoryBtnLabel.set(
+            `${cat.name}/${item.category.subCategory.name}`,
+          );
+        } else {
+          this.categoryBtnLabel.set(cat.name ?? '');
+        }
+      }
+    }
+
+    // Imagem (o download é feito em loadItem)
+    if (item.image1) this.originalImageName.set(item.image1);
+
+    // Associação
+    if (item.parentItem?.id != null) {
+      this.selectedParentItem.set({ id: item.parentItem.id, name: item.parentItem.name });
+      this.showAssociationSection.set(true);
+    }
   }
 
   // -------------------------------------------------------

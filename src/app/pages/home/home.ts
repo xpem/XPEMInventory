@@ -95,6 +95,9 @@ export class Home implements OnInit, OnDestroy {
   }
 
   private onScroll = () => {
+    // A Home fica em cache (RouteReuseStrategy) sem passar pelo ngOnDestroy, então o
+    // listener continua ativo nas outras páginas — ignora o scroll fora da /home.
+    if (!this.router.url.startsWith('/home')) return;
     const scrolled = window.innerHeight + window.scrollY;
     const threshold = document.body.offsetHeight - 200;
     if (scrolled >= threshold) {
