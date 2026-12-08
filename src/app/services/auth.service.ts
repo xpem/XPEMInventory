@@ -92,6 +92,19 @@ export class AuthService {
     this.routeReuseStrategy.clear();
   }
 
+  private userInfoInFlight = false;
+
+  /** Busca nome/e-mail do usuário em segundo plano, se ainda não carregados.
+   * Evita requisições duplicadas enquanto uma já está em andamento. */
+  ensureUserInfo(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    if (this.userInfoInFlight || this.userNameSignal() || this.userEmailSignal()) return;
+    this.userInfoInFlight = true;
+    this.checkSessionStatus().subscribe({
+      complete: () => (this.userInfoInFlight = false),
+    });
+  }
+
   checkSessionStatus(): Observable<boolean> {
     return this.http.get<any>(this.apiUrl).pipe(
       map((response) => {
