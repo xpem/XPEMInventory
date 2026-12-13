@@ -90,6 +90,8 @@ export class ItemEdit implements OnInit {
   // Imagem
   imageDataUrl = signal<string | null>(null);
   originalImageName = signal<string | null>(null); // nome do arquivo já salvo na API
+  /** O que o usuário fez com a foto desde o carregamento — só isso é enviado à API ao salvar */
+  private imageChange: 'none' | 'selected' | 'removed' = 'none';
 
   // Duplicação
   duplicatedFromName = signal<string | null>(null);
@@ -168,6 +170,7 @@ export class ItemEdit implements OnInit {
     this.duplicatedFromName.set(null);
     this.imageDataUrl.set(null);
     this.originalImageName.set(null);
+    this.imageChange = 'none';
     this.originalName.set(null);
     this.showAssociationSection.set(false);
     this.selectedParentItem.set(null);
@@ -258,7 +261,10 @@ export class ItemEdit implements OnInit {
         return this.itemApi.getImage(id, item.image1).pipe(
           tap((blob) => {
             const reader = new FileReader();
-            reader.onload = () => this.imageDataUrl.set(reader.result as string);
+            reader.onload = () => {
+              // não sobrescreve a foto se o usuário já trocou ou removeu durante o download
+              if (this.imageChange === 'none') this.imageDataUrl.set(reader.result as string);
+            };
             reader.readAsDataURL(blob);
           }),
           catchError(() => EMPTY),
@@ -353,11 +359,12 @@ export class ItemEdit implements OnInit {
   // -------------------------------------------------------
   onImageSelected(dataUrl: string) {
     this.imageDataUrl.set(dataUrl);
+    this.imageChange = 'selected';
   }
 
   deleteImage() {
     this.imageDataUrl.set(null);
-    this.originalImageName.set(null);
+    this.imageChange = 'removed';
   }
 
   openCamera() {
@@ -682,17 +689,32 @@ export class ItemEdit implements OnInit {
     const originalName = this.originalImageName();
 
     // Deletar imagem existente se foi removida
-    if (!currentImage && originalName) {
-      await this.itemApi.deleteImage(itemId, originalName).toPromise().catch(() => {});
+    if (this.imageChange === 'removed' && originalName) {
+      await this.itemApi
+        .deleteImage(itemId, originalName)
+        .toPromise()
+        .catch((err) => this.showImageError('removida', err));
       return;
     }
 
-    // Fazer upload se há nova imagem (base64 começa com "data:")
-    if (currentImage?.startsWith('data:')) {
+    // Fazer upload só se o usuário escolheu uma foto nova (base64 começa com "data:")
+    if (this.imageChange === 'selected' && currentImage?.startsWith('data:')) {
       const [meta, base64] = currentImage.split(',');
       const mimeType = meta.split(':')[1].split(';')[0];
-      await this.itemApi.uploadImage(itemId, base64, mimeType).toPromise().catch(() => {});
+      await this.itemApi
+        .uploadImage(itemId, base64, mimeType)
+        .toPromise()
+        .catch((err) => this.showImageError('enviada', err));
     }
+  }
+
+  /** O item já foi salvo quando a foto falha, então o erro precisa aparecer à parte. */
+  private showImageError(action: 'enviada' | 'removida', err: any) {
+    console.error(`A foto não foi ${action}:`, err);
+    this.toastService.showError(
+      `O item foi salvo, mas a foto não foi ${action} (erro ${err?.status ?? 'desconhecido'}).`,
+      10000,
+    );
   }
 
   duplicate() {
