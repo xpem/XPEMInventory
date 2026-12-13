@@ -60,6 +60,8 @@ export interface ItemDTO {
   withdrawalDate?: string | null;
   image1?: string | null;
   image2?: string | null;
+  /** Miniatura JPEG (base64) da image1 — só vem nas listagens */
+  thumbnailBase64?: string | null;
   /** Item ao qual este item está associado (ex: um SSD associado a um Desktop) */
   parentItem?: ItemParentDTO | null;
 
