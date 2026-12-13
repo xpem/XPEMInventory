@@ -73,9 +73,13 @@
   <div class="item-card" (click)="goToItem(item.id)" role="button" [attr.aria-label]="'Ver item ' + item.name"
     tabindex="0" (keyup.enter)="goToItem(item.id)">
     <div class="item-header">
+      @if (item.thumbnailBase64) {
+      <img class="item-thumb" [src]="'data:image/jpeg;base64,' + item.thumbnailBase64" alt="" />
+      } @else {
       <div class="item-icon" [style.background-color]="item.category?.color ?? '#c4714a'" aria-hidden="true">
         <i [class]="'bi bi-' + item.subCategoryIcon"></i>
       </div>
+      }
       <p class="item-name">{{ item.name }}</p>
     </div>
 
