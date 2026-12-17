@@ -6,6 +6,7 @@ import {
   signal,
   PLATFORM_ID,
   ViewChild,
+  computed,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { isPlatformBrowser } from '@angular/common';
@@ -90,6 +91,16 @@ export class ItemEdit implements OnInit {
   situations = signal<ItemSituation[]>([]);
   acquisitionTypes = signal<AcquisitionType[]>([]);
   lastPurchaseStores = signal<string[]>([]);
+  showStoreSuggestions = signal(false);
+  /** Só o que foi digitado desde o foco: uma loja já preenchida não esconde as outras */
+  private storeQuery = signal('');
+  storeSuggestions = computed(() => {
+    const query = this.normalizeStore(this.storeQuery());
+    return this.lastPurchaseStores().filter((store) => {
+      const name = this.normalizeStore(store);
+      return name.includes(query) && name !== query;
+    });
+  });
 
   // Seleção de categoria/subcategoria
   selectedCategory = signal<CategoryDTO | null>(null);
@@ -381,6 +392,37 @@ export class ItemEdit implements OnInit {
   }
 
   // -------------------------------------------------------
+  // Loja
+  // -------------------------------------------------------
+  openStoreSuggestions() {
+    this.storeQuery.set('');
+    this.showStoreSuggestions.set(true);
+  }
+
+  onStoreInput(event: Event) {
+    this.storeQuery.set((event.target as HTMLInputElement).value);
+    this.showStoreSuggestions.set(true);
+  }
+
+  selectStore(store: string) {
+    this.form.patchValue({ purchaseStore: store });
+    this.showStoreSuggestions.set(false);
+  }
+
+  /** Fecha ao sair do campo, mas não quando o foco vai para uma sugestão (teclado) */
+  onStoreFocusOut(event: FocusEvent) {
+    const field = event.currentTarget as HTMLElement;
+    if (!field.contains(event.relatedTarget as Node | null)) {
+      this.showStoreSuggestions.set(false);
+    }
+  }
+
+  /** "Atacadao" encontra "Atacadão" */
+  private normalizeStore(value: string): string {
+    return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+  }
+
+  // -------------------------------------------------------
   // Imagem
   // -------------------------------------------------------
   onImageSelected(dataUrl: string) {
@@ -477,7 +519,7 @@ export class ItemEdit implements OnInit {
     }
 
     this.identification.set(suggestion);
-    // o botão fica no fim da tela e os campos preenchidos, no começo
+    // com uma foto alta, o aviso e os campos preenchidos podem ficar abaixo da dobra
     setTimeout(() => {
       document.getElementById('identifyBanner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });

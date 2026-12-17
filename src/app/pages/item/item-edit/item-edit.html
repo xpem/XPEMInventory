@@ -54,25 +54,68 @@
   </div>
 }
 
-@if (identification(); as suggestion) {
-  <div class="identify-banner" id="identifyBanner" role="status">
-    <i class="bi bi-stars"></i>
-    <div class="identify-banner-text">
-      Sugestão pela foto, confiança <strong>{{ confidenceLabel(suggestion.confidence) }}</strong>.
-      Confira antes de salvar.
-      @if (suggestion.doubts.length > 0) {
-        <ul>
-          @for (doubt of suggestion.doubts; track $index) {
-            <li>{{ doubt }}</li>
-          }
-        </ul>
-      }
-    </div>
-    <button type="button" class="identify-undo" (click)="undoSuggestion()">Desfazer</button>
-  </div>
-}
-
 <form [formGroup]="form" (ngSubmit)="onSubmit()" novalidate>
+
+  <!-- Seção: Foto, primeiro passo do cadastro -->
+  <div class="form-section photo-section">
+    @if (!imageDataUrl()) {
+      @if (isInsert()) {
+        <i class="bi bi-stars photo-intro-icon" aria-hidden="true"></i>
+        <h2 class="photo-title">Comece por uma foto</h2>
+        <p class="photo-subtitle">Depois use "Identificar pela foto" para preencher os dados do item.</p>
+      }
+      <div class="photo-actions">
+        <button type="button" class="btn-photo btn-photo-primary" (click)="openCamera()">
+          <i class="bi bi-camera"></i> Tirar foto
+        </button>
+        <button type="button" class="btn-photo" data-bs-toggle="modal" data-bs-target="#modalSelectFile">
+          <i class="bi bi-folder2-open"></i> Escolher arquivo
+        </button>
+      </div>
+    } @else {
+      <div class="photo-preview">
+        <img [src]="imageDataUrl()" alt="Imagem do item" />
+        <div class="photo-actions">
+          <button type="button" class="btn-photo btn-photo-primary" (click)="identifyByPhoto()"
+            [disabled]="isIdentifying()">
+            @if (isIdentifying()) {
+              <span class="spinner-grow spinner-grow-sm" aria-hidden="true"></span> Identificando...
+            } @else {
+              <i class="bi bi-stars"></i> Identificar pela foto
+            }
+          </button>
+          <button type="button" class="btn-remove-photo" (click)="deleteImage()">
+            <i class="bi bi-trash"></i> Remover foto
+          </button>
+        </div>
+      </div>
+    }
+    @if (isInsert() && f['quantity'].value > 1) {
+      <div class="field-hint">Nos cadastros em lote, a foto serve para identificar mas não é vinculada aos itens.</div>
+    }
+  </div>
+
+  @if (identification(); as suggestion) {
+    <div class="identify-banner" id="identifyBanner" role="status">
+      <i class="bi bi-stars"></i>
+      <div class="identify-banner-text">
+        Sugestão pela foto, confiança <strong>{{ confidenceLabel(suggestion.confidence) }}</strong>.
+        Confira antes de salvar.
+        @if (suggestion.doubts.length > 0) {
+          <ul>
+            @for (doubt of suggestion.doubts; track $index) {
+              <li>{{ doubt }}</li>
+            }
+          </ul>
+        }
+      </div>
+      <button type="button" class="identify-undo" (click)="undoSuggestion()">Desfazer</button>
+    </div>
+  }
+
+  @if (isInsert() && !imageDataUrl()) {
+    <div class="manual-divider">ou preencha manualmente</div>
+  }
 
   <!-- Seção: informações básicas -->
   <div class="form-section">
@@ -146,7 +189,7 @@
       </div>
     </div>
 
-    <div class="field-row">
+    <div class="field-row purchase-row">
       <div class="field-group">
         <label for="inputPurchaseValue" class="field-label">Valor</label>
         <div class="currency-group">
@@ -159,20 +202,25 @@
         }
       </div>
 
-      <div class="field-group">
+      <div class="field-group store-field" (focusout)="onStoreFocusOut($event)">
         <label for="inputPurchaseStore" class="field-label">Loja</label>
-        <input type="text" class="field-input store-datalist-input" id="inputPurchaseStore"
-          formControlName="purchaseStore" list="storesList" autocomplete="off" placeholder="Ex: Amazon" />
-        <datalist id="storesList">
-          @for (store of lastPurchaseStores(); track store) {
-          <option [value]="store"></option>
-          }
-        </datalist>
+        <input type="text" class="field-input" id="inputPurchaseStore" formControlName="purchaseStore"
+          autocomplete="off" placeholder="Ex: Amazon" (focus)="openStoreSuggestions()"
+          (input)="onStoreInput($event)" (keydown.escape)="showStoreSuggestions.set(false)" />
+        @if (showStoreSuggestions() && storeSuggestions().length > 0) {
+          <!-- o mousedown não pode tirar o foco do campo antes do clique na sugestão -->
+          <ul class="assoc-search-results store-suggestions" aria-label="Lojas recentes"
+            (mousedown)="$event.preventDefault()">
+            @for (store of storeSuggestions(); track store) {
+              <li><button type="button" (click)="selectStore(store)"><span>{{ store }}</span></button></li>
+            }
+          </ul>
+        }
       </div>
 
             <!-- Quantidade (somente no cadastro) -->
       @if (isInsert()) {
-        <div class="field-group">
+        <div class="field-group quantity-field">
           <label for="inputQuantity" class="field-label">Quantidade</label>
           <input
             type="number"
@@ -184,12 +232,12 @@
             inputmode="numeric"
             (input)="onQuantityInput($event)"
           />
-          @if (f['quantity'].value > 1) {
-            <div class="field-hint">A foto não será vinculada nos cadastros em lote.</div>
-          }
         </div>
       }
     </div>
+    @if (isInsert() && f['quantity'].value > 1) {
+      <div class="field-hint">A foto não será vinculada nos cadastros em lote.</div>
+    }
   </div>
 
   <!-- Seção: Revenda (condicional) -->
@@ -352,45 +400,6 @@
       </div>
     }
   </div>
-
-    <!-- Seção: Foto (oculta no cadastro em lote) -->
-    <div class="form-section photo-section" [hidden]="isInsert() && f['quantity'].value > 1">
-      @if (!imageDataUrl()) {
-        <div class="photo-actions">
-          <button
-            type="button"
-            class="btn-photo"
-            (click)="openCamera()"
-          >
-            <i class="bi bi-camera"></i> Câmera
-          </button>
-          <button
-            type="button"
-            class="btn-photo"
-            data-bs-toggle="modal"
-            data-bs-target="#modalSelectFile"
-          >
-            <i class="bi bi-folder2-open"></i> Arquivo
-          </button>
-        </div>
-      } @else {
-        <div class="photo-preview">
-          <img [src]="imageDataUrl()" alt="Imagem do item" />
-          <div class="photo-actions">
-            <button type="button" class="btn-photo" (click)="identifyByPhoto()" [disabled]="isIdentifying()">
-              @if (isIdentifying()) {
-                <span class="spinner-grow spinner-grow-sm" aria-hidden="true"></span> Identificando...
-              } @else {
-                <i class="bi bi-stars"></i> Identificar pela foto
-              }
-            </button>
-            <button type="button" class="btn-remove-photo" (click)="deleteImage()">
-              <i class="bi bi-trash"></i> Remover foto
-            </button>
-          </div>
-        </div>
-      }
-    </div>
 
   <!-- Espaço para o botão fixo não cobrir conteúdo -->
   <div style="height: 80px"></div>
