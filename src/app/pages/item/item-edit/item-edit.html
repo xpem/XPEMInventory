@@ -54,6 +54,24 @@
   </div>
 }
 
+@if (identification(); as suggestion) {
+  <div class="identify-banner" id="identifyBanner" role="status">
+    <i class="bi bi-stars"></i>
+    <div class="identify-banner-text">
+      Sugestão pela foto, confiança <strong>{{ confidenceLabel(suggestion.confidence) }}</strong>.
+      Confira antes de salvar.
+      @if (suggestion.doubts.length > 0) {
+        <ul>
+          @for (doubt of suggestion.doubts; track $index) {
+            <li>{{ doubt }}</li>
+          }
+        </ul>
+      }
+    </div>
+    <button type="button" class="identify-undo" (click)="undoSuggestion()">Desfazer</button>
+  </div>
+}
+
 <form [formGroup]="form" (ngSubmit)="onSubmit()" novalidate>
 
   <!-- Seção: informações básicas -->
@@ -358,9 +376,18 @@
       } @else {
         <div class="photo-preview">
           <img [src]="imageDataUrl()" alt="Imagem do item" />
-          <button type="button" class="btn-remove-photo" (click)="deleteImage()">
-            <i class="bi bi-trash"></i> Remover foto
-          </button>
+          <div class="photo-actions">
+            <button type="button" class="btn-photo" (click)="identifyByPhoto()" [disabled]="isIdentifying()">
+              @if (isIdentifying()) {
+                <span class="spinner-grow spinner-grow-sm" aria-hidden="true"></span> Identificando...
+              } @else {
+                <i class="bi bi-stars"></i> Identificar pela foto
+              }
+            </button>
+            <button type="button" class="btn-remove-photo" (click)="deleteImage()">
+              <i class="bi bi-trash"></i> Remover foto
+            </button>
+          </div>
         </div>
       }
     </div>

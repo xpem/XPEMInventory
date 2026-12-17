@@ -7,6 +7,7 @@ import {
   ItemConfigsApiResp,
   ItemSituation,
   ItemSearchParams,
+  ItemIdentification,
 } from '../models/item.model';
 import { ItemHistoric } from '../models/historic.model';
 
@@ -155,6 +156,23 @@ export class ItemApiService {
   /** DELETE /Inventory/item/:id/image/:fileName */
   deleteImage(itemId: number, fileName: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/${itemId}/image/${fileName}`);
+  }
+
+  // -------------------------------------------------------
+  // Identificação por foto
+  // -------------------------------------------------------
+
+  /** POST /Inventory/item/identify — sugere o cadastro a partir de uma foto, sem criar o item */
+  identify(photo: Blob): Observable<ItemIdentification> {
+    const form = new FormData();
+    form.append('file1', photo, 'photo.jpg');
+
+    return this.http.post<ItemIdentification>(`${this.base}/identify`, form);
+  }
+
+  /** PUT /Inventory/item/identify/:identificationId/item/:itemId — guarda o que ficou cadastrado */
+  linkIdentification(identificationId: number, itemId: number): Observable<unknown> {
+    return this.http.put(`${this.base}/identify/${identificationId}/item/${itemId}`, null);
   }
 
   // -------------------------------------------------------

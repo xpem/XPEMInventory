@@ -59,7 +59,7 @@ Um botão que abre o Google Imagens com o nome do item em outra aba, mais a opç
 
 ## Identificar o item por foto (tela item/edit)
 
-**Status:** possível, não priorizado. Registrado em 13/12/2026. Nada foi testado.
+**Status:** possível, não priorizado. Registrado em 13/12/2026. Provedor escolhido em 16/12/2026: Claude Haiku 5.5. A integração ainda não foi implementada.
 
 ### Ideia
 
@@ -83,7 +83,21 @@ Custos aproximados. Confirmar antes de criar a conta.
 | [Gemini Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing) | Nível gratuito, com limite de uso | No gratuito, o Google pode usar as fotos para melhorar os produtos |
 | [Cloud Vision](https://cloud.google.com/vision/pricing) | 1.000 grátis por mês em cada recurso | Tende a devolver rótulos genéricos, e o nome teria que ser montado |
 
-Preferência inicial: **Claude Opus 5.5**, testando o **Haiku 5.5** com as mesmas fotos.
+**Escolha:** **Claude Haiku 5.5** (`claude-haiku-5-5`) com esforço baixo.
+
+### Teste feito
+
+Uma foto de um Steam Deck no estojo, com Haiku 5.5 no esforço baixo: acertou marca e produto e não arriscou dizer se era LCD ou OLED. É um item fácil (o botão "STEAM" aparece), então falta testar itens sem marca aparente, com versões parecidas e com pouca luz.
+
+### Ajustes no texto enviado ao modelo
+
+- Não informar especificações que dependam de uma versão incerta. No teste, a resposta afirmou tela de 7 polegadas sem saber se era LCD ou OLED (a OLED tem 7,4").
+- Não mencionar a foto na descrição técnica (ex.: "apagada na foto").
+- Devolver as dúvidas em um campo separado, mostrado na tela junto das sugestões.
+
+### Custo estimado (50 fotos por mês)
+
+Com o Haiku 5.5, cerca de US$ 0,02 a 0,03 por mês. Estimativa, não medição.
 
 ### Pontos de atenção
 
@@ -99,5 +113,18 @@ Com a identificação por foto, a busca de imagens fica menos necessária. Ela s
 
 ### A decidir antes de começar
 
-- [ ] Qual provedor? Comparar com fotos reais de itens do inventário.
+- [x] Qual provedor? Claude Haiku 5.5.
+- [ ] Testar o Haiku com mais fotos, incluindo os casos difíceis.
 - [ ] Fazer antes ou depois da busca de imagens?
+
+## Uso da API do Claude no UniqueServer
+
+Decisões de 16/12/2026. Valem para a identificação por foto e para outras ideias no back end. Nada implementado.
+
+- **Um serviço único** no back end para falar com o Claude, usado por todas as funcionalidades.
+- **Registro de consumo** por funcionalidade.
+- **Limite por usuário:** toda chamada sai do mesmo saldo.
+- **Recarga automática desligada:** sem saldo, as chamadas param em vez de gerar cobrança.
+- **Limite de gasto:** usar um workspace próprio no Console, com limite mensal (o workspace padrão não permite definir limite).
+- **Chave fora do repositório:** no computador, `user-secrets` do .NET (chave `Anthropic:ApiKey`); no servidor, variável de ambiente `Anthropic__ApiKey` ou o cofre de segredos da hospedagem. Nunca no Angular nem em arquivo commitado.
+- **Créditos:** acumulam no saldo, expiram um ano após a compra e não têm reembolso.
