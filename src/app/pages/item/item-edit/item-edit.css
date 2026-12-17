@@ -154,6 +154,22 @@
   max-width: 100px;
 }
 
+/* No celular, três campos lado a lado ficam espremidos: a loja ganha uma linha só dela */
+@media (max-width: 575px) {
+  .purchase-row .field-group {
+    margin-bottom: 0;
+  }
+
+  .purchase-row .store-field {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .purchase-row .quantity-field {
+    flex: 0 0 100px;
+  }
+}
+
 /* .field-select vem de styles.css (global) */
 
 /* Category selector button */
@@ -226,14 +242,58 @@
   box-shadow: none !important;
 }
 
-/* Datalist */
-.store-datalist-input::-webkit-calendar-picker-indicator {
-  display: none;
+/* Sugestões de loja: flutuam sobre o formulário para nada pular quando fecham */
+.store-field {
+  position: relative;
+}
+
+.store-suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin-top: 0.25rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
 }
 
 /* Photo section */
 .photo-section {
   text-align: center;
+}
+
+.photo-intro-icon {
+  font-size: 1.75rem;
+  color: var(--color-coral);
+}
+
+.photo-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  margin: 0.25rem 0;
+}
+
+.photo-subtitle {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  margin: 0 0 1rem;
+}
+
+.manual-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.875rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.manual-divider::before,
+.manual-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border-color);
 }
 
 .photo-actions {
@@ -261,6 +321,24 @@
   border-color: var(--color-coral);
   color: var(--color-coral);
   background-color: var(--color-coral-shadow);
+}
+
+.btn-photo-primary,
+.btn-photo-primary:hover {
+  background-color: var(--color-coral);
+  border-color: var(--color-coral);
+  color: white;
+  font-weight: 600;
+}
+
+.btn-photo-primary:hover:not(:disabled) {
+  background-color: var(--color-coral-dark);
+  border-color: var(--color-coral-dark);
+}
+
+.btn-photo:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 .photo-preview {

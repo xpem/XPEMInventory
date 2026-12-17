@@ -7,7 +7,14 @@
   <!-- Brand -->
   <div class="sidebar-brand">
     <img src="logo.png" alt="Logo" class="brand-logo" />
-    <span class="sidebar-brand-name" id="offcanvasSidebarLabel">Xpem</span>
+    <div class="sidebar-user-info" id="offcanvasSidebarLabel">
+      @if (userName()) {
+        <div class="sidebar-user-name">{{ userName() }}</div>
+        <div class="sidebar-user-email">{{ userEmail() }}</div>
+      } @else {
+        <div class="sidebar-brand-name">Xpem</div>
+      }
+    </div>
     <button
       type="button"
       class="sidebar-close"
@@ -42,18 +49,8 @@
     </a>
   </nav>
 
-  <!-- Footer: usuário + sair + versão -->
+  <!-- Footer: sair + versão -->
   <div class="sidebar-footer">
-    @if (userName()) {
-      <div class="sidebar-user">
-        <div class="sidebar-user-avatar">{{ userInitials() }}</div>
-        <div class="sidebar-user-info">
-          <div class="sidebar-user-name">{{ userName() }}</div>
-          <div class="sidebar-user-email">{{ userEmail() }}</div>
-        </div>
-      </div>
-    }
-
     <button class="sidebar-logout" (click)="onLogout()">
       <i class="bi bi-box-arrow-right"></i>
       <span>Sair</span>

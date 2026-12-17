@@ -20,7 +20,6 @@
   font-size: 1rem;
   font-weight: 700;
   color: var(--color-text-primary);
-  flex: 1;
 }
 
 .sidebar-close {
@@ -86,28 +85,8 @@
   flex-shrink: 0;
 }
 
-.sidebar-user {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-width: 0;
-}
-
-.sidebar-user-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background-color: var(--color-coral);
-  color: white;
-  font-size: 0.8rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
 .sidebar-user-info {
+  flex: 1;
   min-width: 0;
 }
 
