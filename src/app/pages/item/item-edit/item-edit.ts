@@ -12,8 +12,10 @@ import { isPlatformBrowser } from '@angular/common';
 import {
   EMPTY,
   Observable,
+  Subscription,
   catchError,
   forkJoin,
+  from,
   map,
   merge,
   of,
@@ -32,6 +34,7 @@ import {
   ItemConfigsApiResp,
   ItemDTO,
   ItemParentDTO,
+  ItemIdentification,
   RESALE_STATUS_ID,
 } from '../../../models/item.model';
 import { CategoryDTO } from '../../../models/category.model';
@@ -40,6 +43,16 @@ import { ModalSubCategories } from './components/modal-subcategories/modal-subca
 import { ModalCamera } from './components/modal-camera/modal-camera';
 import { ModalSelectFile } from './components/modal-select-file/modal-select-file';
 import { OffcanvasHistoric } from './components/offcanvas-historic/offcanvas-historic';
+import { shrinkImage } from './shrink-image';
+
+/** Campos que a identificação por foto pode trocar, como estavam antes dela */
+interface BeforeSuggestion {
+  name: string;
+  technicalDescription: string;
+  category: CategoryDTO | null;
+  subCategoryId: number | null;
+  categoryLabel: string;
+}
 
 @Component({
   selector: 'app-item-edit',
@@ -92,6 +105,15 @@ export class ItemEdit implements OnInit {
   originalImageName = signal<string | null>(null); // nome do arquivo já salvo na API
   /** O que o usuário fez com a foto desde o carregamento — só isso é enviado à API ao salvar */
   private imageChange: 'none' | 'selected' | 'removed' = 'none';
+
+  // Identificação por foto
+  isIdentifying = signal(false);
+  /** Sugestão aplicada ao formulário — alimenta o aviso com as dúvidas */
+  identification = signal<ItemIdentification | null>(null);
+  /** Continua valendo após "Desfazer": o servidor compara a sugestão com o que foi salvo */
+  private identificationId: number | null = null;
+  private beforeSuggestion: BeforeSuggestion | null = null;
+  private identifySubscription?: Subscription;
 
   // Duplicação
   duplicatedFromName = signal<string | null>(null);
@@ -171,6 +193,10 @@ export class ItemEdit implements OnInit {
     this.imageDataUrl.set(null);
     this.originalImageName.set(null);
     this.imageChange = 'none';
+    this.cancelIdentify();
+    this.identification.set(null);
+    this.identificationId = null;
+    this.beforeSuggestion = null;
     this.originalName.set(null);
     this.showAssociationSection.set(false);
     this.selectedParentItem.set(null);
@@ -358,11 +384,13 @@ export class ItemEdit implements OnInit {
   // Imagem
   // -------------------------------------------------------
   onImageSelected(dataUrl: string) {
+    this.cancelIdentify();
     this.imageDataUrl.set(dataUrl);
     this.imageChange = 'selected';
   }
 
   deleteImage() {
+    this.cancelIdentify();
     this.imageDataUrl.set(null);
     this.imageChange = 'removed';
   }
@@ -389,6 +417,99 @@ export class ItemEdit implements OnInit {
 
   openHistoric() {
     this.historicRef?.open();
+  }
+
+  // -------------------------------------------------------
+  // Identificação por foto
+  // -------------------------------------------------------
+  identifyByPhoto() {
+    const photo = this.imageDataUrl();
+    if (!photo || this.isIdentifying()) return;
+
+    this.isIdentifying.set(true);
+    this.identifySubscription = from(shrinkImage(photo))
+      .pipe(
+        switchMap((blob) => this.itemApi.identify(blob)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (suggestion) => {
+          this.isIdentifying.set(false);
+          this.applySuggestion(suggestion);
+        },
+        error: (err) => {
+          console.error('Erro ao identificar pela foto:', err);
+          this.isIdentifying.set(false);
+          this.toastService.showError(this.identifyErrorMessage(err), 8000);
+        },
+      });
+  }
+
+  /** A resposta de uma foto que já não está na tela não pode preencher o formulário. */
+  private cancelIdentify() {
+    this.identifySubscription?.unsubscribe();
+    this.isIdentifying.set(false);
+  }
+
+  private applySuggestion(suggestion: ItemIdentification) {
+    this.beforeSuggestion = {
+      name: this.form.value.name,
+      technicalDescription: this.form.value.technicalDescription,
+      category: this.selectedCategory(),
+      subCategoryId: this.selectedSubCategoryId(),
+      categoryLabel: this.categoryBtnLabel(),
+    };
+    this.identificationId = suggestion.identificationId;
+
+    this.form.patchValue({
+      name: suggestion.name,
+      // sem descrição na sugestão, a que já estava digitada fica
+      ...(suggestion.technicalDescription
+        ? { technicalDescription: suggestion.technicalDescription }
+        : {}),
+    });
+
+    const category = this.categories().find((c) => c.id === suggestion.categoryId);
+    if (category) {
+      this.selectedCategory.set(category);
+      const sub = category.subCategories?.find((s) => s.id === suggestion.subCategoryId);
+      this.onSelectSubCategory(sub?.id ?? null);
+    }
+
+    this.identification.set(suggestion);
+    // o botão fica no fim da tela e os campos preenchidos, no começo
+    setTimeout(() => {
+      document.getElementById('identifyBanner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  undoSuggestion() {
+    const before = this.beforeSuggestion;
+    if (!before) return;
+
+    this.form.patchValue({
+      name: before.name,
+      technicalDescription: before.technicalDescription,
+    });
+    this.selectedCategory.set(before.category);
+    this.selectedSubCategoryId.set(before.subCategoryId);
+    this.categoryBtnLabel.set(before.categoryLabel);
+    this.identification.set(null);
+    this.beforeSuggestion = null;
+  }
+
+  confidenceLabel(confidence: ItemIdentification['confidence']): string {
+    return confidence === 'media' ? 'média' : confidence;
+  }
+
+  /** A API devolve o motivo como texto puro; páginas de erro de proxy não são mostradas. */
+  private identifyErrorMessage(err: any): string {
+    const message = err?.error;
+    if ([400, 422, 429, 503].includes(err?.status) && typeof message === 'string'
+      && message && !message.startsWith('<')) {
+      return message;
+    }
+    return 'Não foi possível identificar pela foto. Tente novamente.';
   }
 
   // -------------------------------------------------------
@@ -614,6 +735,7 @@ export class ItemEdit implements OnInit {
   }
 
   private performSave() {
+    this.cancelIdentify();
     this.isSaving.set(true);
 
     const v = this.form.value;
@@ -669,6 +791,7 @@ export class ItemEdit implements OnInit {
 
         // Gerenciar imagem
         if (savedId) {
+          this.linkIdentification(savedId);
           await this.handleImageUpload(savedId);
         }
 
@@ -682,6 +805,16 @@ export class ItemEdit implements OnInit {
         this.isSaving.set(false);
       },
     });
+  }
+
+  /** Só serve para avaliar as sugestões: não atrasa o salvamento nem incomoda se falhar. */
+  private linkIdentification(itemId: number) {
+    if (this.identificationId == null) return;
+
+    this.itemApi.linkIdentification(this.identificationId, itemId).subscribe({
+      error: (err) => console.warn('Sugestão não vinculada ao item:', err),
+    });
+    this.identificationId = null;
   }
 
   private async handleImageUpload(itemId: number): Promise<void> {

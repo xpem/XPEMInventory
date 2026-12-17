@@ -99,6 +99,19 @@ export interface ItemConfigsApiResp {
   lastPurchaseStores: string[];
 }
 
+/** Sugestão de cadastro devolvida por POST /Inventory/item/identify */
+export interface ItemIdentification {
+  /** Registro no banco, usado para ligar a sugestão ao item depois de salvo */
+  identificationId: number;
+  name: string;
+  technicalDescription?: string | null;
+  categoryId?: number | null;
+  subCategoryId?: number | null;
+  confidence: 'alta' | 'media' | 'baixa';
+  /** O que a pessoa deve conferir antes de salvar */
+  doubts: string[];
+}
+
 // -------------------------------------------------------
 // Modelos de UI (formulários)
 // -------------------------------------------------------
